@@ -1,0 +1,231 @@
+const express = require("express");
+const path = require("path");
+const crypto = require("crypto");
+const OpenAI = require("openai");
+
+const app = express();
+const PORT = Number(process.env.PORT || 3001);
+const OPENAI_API_KEY = process.env.OPENAI_API_KEY || "";
+const OPENAI_MODEL = process.env.OPENAI_MODEL || "gpt-4o-mini";
+const openaiClient = OPENAI_API_KEY
+  ? new OpenAI({ apiKey: OPENAI_API_KEY })
+  : null;
+
+app.use(express.json());
+app.use(express.static(path.resolve(__dirname, "..")));
+
+const sessions = new Map();
+
+function clamp(num, min, max) {
+  return Math.min(max, Math.max(min, num));
+}
+
+function getOrCreateSession(input) {
+  const sessionId =
+    input && input.sessionId ? String(input.sessionId) : crypto.randomUUID();
+  let state = sessions.get(sessionId);
+
+  if (!state) {
+    const queueSize = clamp(Number(input && input.queueSize) || 20, 1, 1000);
+    const initial = clamp(
+      Number(input && input.initialQueuePosition) || 10,
+      0,
+      queueSize,
+    );
+
+    state = {
+      sessionId,
+      queueSize,
+      queuePosition: initial,
+      createdAt: Date.now(),
+      answeredCount: 0,
+    };
+    sessions.set(sessionId, state);
+  }
+
+  return state;
+}
+
+function deriveAccessMode(state) {
+  if (state.queuePosition <= 1) {
+    return "priority";
+  }
+  if (state.queuePosition >= state.queueSize) {
+    return "slow";
+  }
+  return "normal";
+}
+
+function buildFallbackAgentReply(message) {
+  const text = String(message || "").trim();
+  if (!text) {
+    return "Could you share a bit more detail so I can help?";
+  }
+
+  const lower = text.toLowerCase();
+  if (
+    lower.includes("price") ||
+    lower.includes("kostnad") ||
+    lower.includes("pris")
+  ) {
+    return "I can help with pricing. Tell me which service or plan you are looking at, and I will break down the options.";
+  }
+  if (
+    lower.includes("support") ||
+    lower.includes("problem") ||
+    lower.includes("help")
+  ) {
+    return "I am here to help. Share what is not working and what you have already tried, and we can troubleshoot quickly.";
+  }
+
+  return (
+    'Agent response: Thanks for your message. I understand you said: "' +
+    text +
+    '". I can help you with the next step.'
+  );
+}
+
+function mapHistoryToOpenAIMessages(history) {
+  if (!Array.isArray(history)) {
+    return [];
+  }
+
+  return history
+    .slice(-8)
+    .map((entry) => {
+      const role = entry && entry.author === "user" ? "user" : "assistant";
+      const content = String((entry && entry.text) || "").trim();
+      if (!content) {
+        return null;
+      }
+      return {
+        role,
+        content: content.slice(0, 1200),
+      };
+    })
+    .filter(Boolean);
+}
+
+async function buildAgentReply(message, history) {
+  const text = String(message || "").trim();
+
+  if (!openaiClient) {
+    return buildFallbackAgentReply(text);
+  }
+
+  try {
+    const completion = await openaiClient.chat.completions.create({
+      model: OPENAI_MODEL,
+      temperature: 0.4,
+      max_tokens: 220,
+      messages: [
+        {
+          role: "system",
+          content:
+            "You are ACE support agent for telecom customers. Be concise, helpful, and practical. If details are missing, ask one clear follow-up question.",
+        },
+      ]
+        .concat(mapHistoryToOpenAIMessages(history))
+        .concat([
+          {
+            role: "user",
+            content:
+              text || "Please greet the customer and ask how you can help.",
+          },
+        ]),
+    });
+
+    const content =
+      completion &&
+      completion.choices &&
+      completion.choices[0] &&
+      completion.choices[0].message &&
+      completion.choices[0].message.content
+        ? completion.choices[0].message.content.trim()
+        : "";
+
+    if (content) {
+      return content;
+    }
+  } catch (error) {
+    console.error(
+      "OpenAI request failed, using fallback reply:",
+      error.message,
+    );
+  }
+
+  return buildFallbackAgentReply(text);
+}
+
+app.post("/api/chat/session", (req, res) => {
+  const state = getOrCreateSession(req.body || {});
+  res.json({
+    sessionId: state.sessionId,
+    queueSize: state.queueSize,
+    queuePosition: state.queuePosition,
+    accessMode: deriveAccessMode(state),
+  });
+});
+
+app.post("/api/chat/message", async (req, res) => {
+  try {
+    const body = req.body || {};
+    const state = getOrCreateSession(body);
+    const message = String(body.message || "");
+    const history = Array.isArray(body.history) ? body.history : [];
+
+    const requested = body.requestedQueuePosition;
+    if (typeof requested === "number" && Number.isFinite(requested)) {
+      state.queuePosition = clamp(Math.floor(requested), 0, state.queueSize);
+    }
+
+    let reply;
+    let queued = false;
+
+    if (state.queuePosition > 0) {
+      const step = Math.floor(Math.random() * 3) + 1;
+      state.queuePosition = Math.max(0, state.queuePosition - step);
+      queued = state.queuePosition > 0;
+
+      if (queued) {
+        reply =
+          "Queue update: you are now at position " +
+          state.queuePosition +
+          " of " +
+          state.queueSize +
+          ". An agent will reply soon.";
+      } else {
+        state.answeredCount += 1;
+        reply =
+          "You reached position 0. " +
+          (await buildAgentReply(message, history));
+      }
+    } else {
+      state.answeredCount += 1;
+      reply = await buildAgentReply(message, history);
+    }
+
+    res.json({
+      sessionId: state.sessionId,
+      queueSize: state.queueSize,
+      queuePosition: state.queuePosition,
+      accessMode: deriveAccessMode(state),
+      queued,
+      reply,
+    });
+  } catch (error) {
+    console.error("/api/chat/message failed:", error.message);
+    res.status(500).json({
+      error: "backend_error",
+      message: "Unable to process chat message right now.",
+    });
+  }
+});
+
+app.get("/health", (_req, res) => {
+  res.json({ ok: true });
+});
+
+app.listen(PORT, () => {
+  console.log("ACE backend listening on http://localhost:" + PORT);
+});

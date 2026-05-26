@@ -1,0 +1,14 @@
+{
+    "name": "ace-gamified-queing",
+    "version": "1.0.0",
+    "private": true,
+    "description": "ACE chat widget demo with simulated queue backend",
+    "main": "backend/server.js",
+    "scripts": {
+        "start": "node backend/server.js"
+    },
+    "dependencies": {
+        "express": "^4.19.2",
+        "openai": "^4.56.0"
+    }
+}

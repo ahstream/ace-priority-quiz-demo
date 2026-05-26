@@ -1,4 +1,4 @@
-# Ace Chat Widget
+# ACE Chat Widget
 
 A lightweight embeddable chat widget you can drop into any web page.
 
@@ -17,7 +17,7 @@ This version supports a URL-based quiz gate:
 ```html
 <script src="https://your-cdn/chat-widget.js"></script>
 <script>
-  AceChatWidget.create({
+  ACEChatWidget.create({
     title: "Support",
     requireQuiz: true,
     quizSourceUrl: "https://www.telia.se",
@@ -77,11 +77,37 @@ This writes `data/prepared-quiz.telia.js` with:
 window.TELIA_PREPARED_QUIZ = [ /* 3 quiz items */ ];
 ```
 
-The demo page loads this generated file and injects it into `AceChatWidget.create({ preparedQuiz: ... })`.
+The demo page loads this generated file and injects it into `ACEChatWidget.create({ preparedQuiz: ... })`.
+
+## Run Chat Backend
+
+Install dependencies and start the local backend server:
+
+```bash
+npm install
+npm start
+```
+
+Enable OpenAI-powered agent answers by setting environment variables before start:
+
+```bash
+export OPENAI_API_KEY="your_openai_api_key"
+export OPENAI_MODEL="gpt-4o-mini"
+npm start
+```
+
+If `OPENAI_API_KEY` is not set, backend uses built-in fallback responses.
+
+Server runs at `http://localhost:3001` and provides:
+
+- `POST /api/chat/session` to initialize or resume queue session
+- `POST /api/chat/message` to simulate queue progression and agent replies
+
+Open `http://localhost:3001` in your browser to use the widget connected to backend.
 
 ## API
 
-### `AceChatWidget.create(options)`
+### `ACEChatWidget.create(options)`
 
 Returns a widget instance.
 
@@ -139,3 +165,4 @@ Supported options:
 - `index.html` - standalone demo page
 - `scripts/generate-prepared-quiz.mjs` - tiny build-time helper for Telia quiz data
 - `data/prepared-quiz.telia.js` - generated injected quiz asset
+- `backend/server.js` - local Express backend for queue simulation and chat replies

@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Ace Chat Widget Demo</title>
+    <title>ACE Chat Widget Demo</title>
     <style>
         :root {
             --bg1: #fef3c7;
@@ -73,6 +73,38 @@
     <script src="./widget/chat-widget.js"></script>
     <script src="./data/prepared-quiz.telia.js"></script>
     <script>
+        var chatSessionId = null;
+        var BACKEND_BASE_URL = window.location.protocol === "file:" ? "http://localhost:3001" : "";
+
+        function backendUrl(path) {
+            return BACKEND_BASE_URL + path;
+        }
+
+        async function initChatSession(queueSize, initialQueuePosition) {
+            var res;
+            try {
+                res = await fetch(backendUrl("/api/chat/session"), {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        sessionId: chatSessionId,
+                        queueSize: queueSize,
+                        initialQueuePosition: initialQueuePosition
+                    })
+                });
+            } catch (_error) {
+                throw new Error("Failed to fetch chat backend. Start server with 'npm start' and open http://localhost:3001.");
+            }
+
+            if (!res.ok) {
+                throw new Error("Failed to initialize chat session.");
+            }
+
+            var data = await res.json();
+            chatSessionId = data.sessionId;
+            return data;
+        }
+
         function getInjectedPreparedQuiz() {
             if (Array.isArray(window.TELIA_PREPARED_QUIZ)) {
                 return window.TELIA_PREPARED_QUIZ;
@@ -80,11 +112,11 @@
             return [];
         }
 
-        AceChatWidget.create({
-            title: "Ace Support",
+        var widget = ACEChatWidget.create({
+            title: "ACE Support",
             subtitle: "URL quiz gate enabled",
             launcherLabel: "Need help?",
-            primaryColor: "#0e7490",
+            primaryColor: "#4b286d",
             welcomeMessage: "How can we help you today?",
             requireQuiz: true,
             quizSourceUrl: "https://www.telia.se",
@@ -101,14 +133,46 @@
                 return await res.text();
             },
             transport: async function (message, history, meta) {
-                await new Promise(function (resolve) {
-                    setTimeout(resolve, 500);
-                });
+                if (!chatSessionId) {
+                    await initChatSession(meta.queueSize, meta.queuePosition);
+                }
 
-                return "Mode: " + meta.accessMode + "\n" +
-                    "Demo response for: \"" + message + "\"\n" +
-                    "Messages in thread: " + history.length;
+                var res;
+                try {
+                    res = await fetch(backendUrl("/api/chat/message"), {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            sessionId: chatSessionId,
+                            message: message,
+                            history: history,
+                            requestedQueuePosition: meta.queuePosition,
+                            queueSize: meta.queueSize,
+                            accessMode: meta.accessMode
+                        })
+                    });
+                } catch (_error) {
+                    throw new Error("Failed to fetch chat backend. Verify server is running at http://localhost:3001.");
+                }
+
+                if (!res.ok) {
+                    throw new Error("Backend chat request failed.");
+                }
+
+                var data = await res.json();
+                chatSessionId = data.sessionId;
+
+                return {
+                    reply: data.reply,
+                    queuePosition: data.queuePosition,
+                    queueSize: data.queueSize,
+                    accessMode: data.accessMode
+                };
             }
+        });
+
+        initChatSession(20, widget.getQueuePosition()).catch(function () {
+            // Session init can retry on first sent message.
         });
     </script>
 </body>
