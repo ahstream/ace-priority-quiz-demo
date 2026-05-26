@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ace Chat Widget Demo</title>
+    <style>
+        :root {
+            --bg1: #fef3c7;
+            --bg2: #ffedd5;
+            --bg3: #ecfccb;
+            --ink: #1f2937;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+            color: var(--ink);
+            background:
+                radial-gradient(circle at 10% 15%, rgba(251, 191, 36, 0.35), transparent 42%),
+                radial-gradient(circle at 80% 80%, rgba(132, 204, 22, 0.32), transparent 45%),
+                linear-gradient(135deg, var(--bg1), var(--bg2) 45%, var(--bg3));
+            display: grid;
+            place-items: center;
+            padding: 28px;
+        }
+
+        .card {
+            width: min(780px, 100%);
+            background: rgba(255, 255, 255, 0.82);
+            border: 1px solid rgba(255, 255, 255, 0.72);
+            border-radius: 24px;
+            box-shadow: 0 16px 50px rgba(15, 23, 42, 0.18);
+            backdrop-filter: blur(8px);
+            padding: clamp(20px, 4vw, 38px);
+        }
+
+        h1 {
+            margin: 0 0 10px;
+            font-size: clamp(1.7rem, 3.6vw, 2.6rem);
+            line-height: 1.1;
+        }
+
+        p {
+            margin: 0;
+            font-size: 1.03rem;
+            line-height: 1.6;
+        }
+
+        code {
+            background: rgba(15, 23, 42, 0.08);
+            padding: 2px 6px;
+            border-radius: 6px;
+        }
+    </style>
+</head>
+
+<body>
+    <main class="card">
+        <h1>Embeddable Chat Widget</h1>
+        <p>
+            This demo asks one quiz question at a time: correct answers move you up one queue spot,
+            wrong answers send you to the last spot.
+        </p>
+    </main>
+
+    <script src="./widget/chat-widget.js"></script>
+    <script src="./data/prepared-quiz.telia.js"></script>
+    <script>
+        function getInjectedPreparedQuiz() {
+            if (Array.isArray(window.TELIA_PREPARED_QUIZ)) {
+                return window.TELIA_PREPARED_QUIZ;
+            }
+            return [];
+        }
+
+        AceChatWidget.create({
+            title: "Ace Support",
+            subtitle: "URL quiz gate enabled",
+            launcherLabel: "Need help?",
+            primaryColor: "#0e7490",
+            welcomeMessage: "How can we help you today?",
+            requireQuiz: true,
+            quizSourceUrl: "https://www.telia.se",
+            preparedQuiz: getInjectedPreparedQuiz(),
+            priorityDelayMs: 0,
+            normalDelayMs: 600,
+            slowDelayMs: 5000,
+            fetchWebsiteText: async function (url) {
+                var proxyUrl = "https://api.allorigins.win/raw?url=" + encodeURIComponent(url);
+                var res = await fetch(proxyUrl);
+                if (!res.ok) {
+                    throw new Error("Could not fetch site via proxy. Try another URL.");
+                }
+                return await res.text();
+            },
+            transport: async function (message, history, meta) {
+                await new Promise(function (resolve) {
+                    setTimeout(resolve, 500);
+                });
+
+                return "Mode: " + meta.accessMode + "\n" +
+                    "Demo response for: \"" + message + "\"\n" +
+                    "Messages in thread: " + history.length;
+            }
+        });
+    </script>
+</body>
+
+</html>
