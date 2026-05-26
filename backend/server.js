@@ -7,6 +7,7 @@ const { GoogleGenerativeAI } = require("@google/generative-ai");
 
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
+const MAX_QUEUE_POSITION = 12;
 const GEMINI_API_KEY =
   process.env.GOOGLE_GEMINI_API_KEY || process.env.GEMINI_API_KEY || "";
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.0-flash";
@@ -41,7 +42,11 @@ function getOrCreateSession(input) {
   let state = sessions.get(sessionId);
 
   if (!state) {
-    const queueSize = clamp(Number(input && input.queueSize) || 20, 1, 1000);
+    const queueSize = clamp(
+      Number(input && input.queueSize) || MAX_QUEUE_POSITION,
+      1,
+      MAX_QUEUE_POSITION,
+    );
     const initial = clamp(
       Number(input && input.initialQueuePosition) || 10,
       0,
@@ -53,6 +58,7 @@ function getOrCreateSession(input) {
       queueSize,
       queuePosition: initial,
       createdAt: Date.now(),
+      questionCount: 0,
       answeredCount: 0,
     };
     sessions.set(sessionId, state);
@@ -98,6 +104,22 @@ function buildFallbackAgentReply(message) {
     text +
     '". I can help you with the next step.'
   );
+}
+
+const AGENT_JOKES = [
+  "Why did the router break up with the modem? It needed more space to connect.",
+  "I told my Wi-Fi a joke, but it did not laugh. It is still buffering.",
+  "Why was the phone so polite? It always had good call manners.",
+  "I wanted to tell a telecom joke, but the signal dropped the punchline.",
+];
+
+function addJokeEverySecondQuestion(state, replyText) {
+  if (!state || state.questionCount % 2 !== 0) {
+    return replyText;
+  }
+
+  const joke = AGENT_JOKES[(state.questionCount / 2 - 1) % AGENT_JOKES.length];
+  return replyText + "\n\nFunny bonus: " + joke;
 }
 
 function mapHistoryToGeminiMessages(history) {
@@ -222,6 +244,7 @@ app.post("/api/chat/message", async (req, res) => {
     const state = getOrCreateSession(body);
     const message = String(body.message || "");
     const history = Array.isArray(body.history) ? body.history : [];
+    state.questionCount += 1;
 
     const requested = body.requestedQueuePosition;
     if (typeof requested === "number" && Number.isFinite(requested)) {
@@ -248,10 +271,12 @@ app.post("/api/chat/message", async (req, res) => {
         reply =
           "You reached position 0. " +
           (await buildAgentReply(message, history));
+        reply = addJokeEverySecondQuestion(state, reply);
       }
     } else {
       state.answeredCount += 1;
       reply = await buildAgentReply(message, history);
+      reply = addJokeEverySecondQuestion(state, reply);
     }
 
     res.json({

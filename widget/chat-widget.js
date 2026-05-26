@@ -2,6 +2,7 @@
   "use strict";
 
   var STYLE_ID = "ace-chat-widget-style";
+  var MAX_QUEUE_POSITION = 12;
 
   var defaultOptions = {
     title: "Chat Support",
@@ -28,7 +29,7 @@
     priorityDelayMs: 0,
     normalDelayMs: 600,
     slowDelayMs: 5000,
-    queueSize: 20,
+    queueSize: MAX_QUEUE_POSITION,
     initialQueuePosition: 10,
     quizSourceUrl: "",
     preparedQuiz: null,
@@ -396,7 +397,10 @@
     var queueStatusRow = null;
     var queueStatusText = null;
     var queueStatusTime = null;
-    var queueSize = Math.max(2, Number(options.queueSize) || 20);
+    var queueSize = Math.min(
+      MAX_QUEUE_POSITION,
+      Math.max(2, Number(options.queueSize) || MAX_QUEUE_POSITION),
+    );
     var queuePosition = Math.min(
       queueSize,
       Math.max(1, Number(options.initialQueuePosition) || 10),
@@ -606,14 +610,20 @@
             }
 
             if (typeof reply.queueSize === "number" && reply.queueSize >= 1) {
-              queueSize = Math.max(1, Math.floor(reply.queueSize));
+              queueSize = Math.min(
+                MAX_QUEUE_POSITION,
+                Math.max(1, Math.floor(reply.queueSize)),
+              );
             }
 
             if (
               typeof reply.queuePosition === "number" &&
               reply.queuePosition >= 0
             ) {
-              queuePosition = Math.max(0, Math.floor(reply.queuePosition));
+              queuePosition = Math.min(
+                queueSize,
+                Math.max(0, Math.floor(reply.queuePosition)),
+              );
             }
 
             if (
