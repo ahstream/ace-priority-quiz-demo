@@ -549,7 +549,7 @@
             new Date(),
           );
         }
-      }, 2000);
+      }, 1000);
     }
 
     function sendMessage() {

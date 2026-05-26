@@ -1,15 +1,30 @@
+require("dotenv").config(); // Load environment variables
+//
 const express = require("express");
 const path = require("path");
 const crypto = require("crypto");
-const OpenAI = require("openai");
+const { GoogleGenerativeAI } = require("@google/generative-ai");
 
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
-const OPENAI_API_KEY = process.env.OPENAI_API_KEY || "";
-const OPENAI_MODEL = process.env.OPENAI_MODEL || "gpt-4o-mini";
-const openaiClient = OPENAI_API_KEY
-  ? new OpenAI({ apiKey: OPENAI_API_KEY })
+const GEMINI_API_KEY =
+  process.env.GOOGLE_GEMINI_API_KEY || process.env.GEMINI_API_KEY || "";
+const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.0-flash";
+const GEMINI_MODEL_FALLBACKS = [
+  GEMINI_MODEL,
+  "gemini-2.0-flash",
+  "gemini-1.5-flash-latest",
+  "gemini-1.5-flash-001",
+].filter((model, index, models) => model && models.indexOf(model) === index);
+const geminiClient = GEMINI_API_KEY
+  ? new GoogleGenerativeAI(GEMINI_API_KEY)
   : null;
+const GEMINI_QUOTA_COOLDOWN_MS = Number(
+  process.env.GEMINI_QUOTA_COOLDOWN_MS || 60 * 60 * 1000,
+);
+let geminiRetryAfter = 0;
+
+console.info("Using Gemini client:", Boolean(geminiClient));
 
 app.use(express.json());
 app.use(express.static(path.resolve(__dirname, "..")));
@@ -85,7 +100,7 @@ function buildFallbackAgentReply(message) {
   );
 }
 
-function mapHistoryToOpenAIMessages(history) {
+function mapHistoryToGeminiMessages(history) {
   if (!Array.isArray(history)) {
     return [];
   }
@@ -93,63 +108,97 @@ function mapHistoryToOpenAIMessages(history) {
   return history
     .slice(-8)
     .map((entry) => {
-      const role = entry && entry.author === "user" ? "user" : "assistant";
+      const role = entry && entry.author === "user" ? "user" : "model";
       const content = String((entry && entry.text) || "").trim();
       if (!content) {
         return null;
       }
       return {
         role,
-        content: content.slice(0, 1200),
+        parts: [{ text: content.slice(0, 1200) }],
       };
     })
     .filter(Boolean);
 }
 
+function isGeminiQuotaError(error) {
+  const status = Number(error && error.status) || Number(error && error.code);
+  const message = String((error && error.message) || "").toLowerCase();
+  return (
+    status === 429 ||
+    message.includes("quota exceeded") ||
+    message.includes("too many requests") ||
+    message.includes("retry in")
+  );
+}
+
 async function buildAgentReply(message, history) {
   const text = String(message || "").trim();
 
-  if (!openaiClient) {
+  if (!geminiClient) {
+    return buildFallbackAgentReply(text);
+  }
+
+  if (Date.now() < geminiRetryAfter) {
     return buildFallbackAgentReply(text);
   }
 
   try {
-    const completion = await openaiClient.chat.completions.create({
-      model: OPENAI_MODEL,
-      temperature: 0.4,
-      max_tokens: 220,
-      messages: [
-        {
-          role: "system",
-          content:
+    for (const modelName of GEMINI_MODEL_FALLBACKS) {
+      try {
+        const model = geminiClient.getGenerativeModel({
+          model: modelName,
+          systemInstruction:
             "You are ACE support agent for telecom customers. Be concise, helpful, and practical. If details are missing, ask one clear follow-up question.",
-        },
-      ]
-        .concat(mapHistoryToOpenAIMessages(history))
-        .concat([
-          {
-            role: "user",
-            content:
-              text || "Please greet the customer and ask how you can help.",
+        });
+
+        const result = await model.generateContent({
+          contents: mapHistoryToGeminiMessages(history).concat([
+            {
+              role: "user",
+              parts: [
+                {
+                  text:
+                    text ||
+                    "Please greet the customer and ask how you can help.",
+                },
+              ],
+            },
+          ]),
+          generationConfig: {
+            temperature: 0.4,
+            maxOutputTokens: 220,
           },
-        ]),
-    });
+        });
 
-    const content =
-      completion &&
-      completion.choices &&
-      completion.choices[0] &&
-      completion.choices[0].message &&
-      completion.choices[0].message.content
-        ? completion.choices[0].message.content.trim()
-        : "";
+        const content =
+          result &&
+          result.response &&
+          typeof result.response.text === "function"
+            ? result.response.text().trim()
+            : "";
 
-    if (content) {
-      return content;
+        if (content) {
+          return content;
+        }
+      } catch (modelError) {
+        if (String((modelError && modelError.message) || "").includes("404")) {
+          continue;
+        }
+        if (isGeminiQuotaError(modelError)) {
+          geminiRetryAfter = Date.now() + GEMINI_QUOTA_COOLDOWN_MS;
+          console.warn(
+            "Gemini quota exceeded; falling back until " +
+              new Date(geminiRetryAfter).toISOString(),
+          );
+          return buildFallbackAgentReply(text);
+        }
+        throw modelError;
+      }
     }
   } catch (error) {
     console.error(
-      "OpenAI request failed, using fallback reply:",
+      "Gemini request failed, using fallback reply:",
       error.message,
     );
   }

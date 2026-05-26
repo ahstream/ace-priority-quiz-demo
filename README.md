@@ -88,15 +88,15 @@ npm install
 npm start
 ```
 
-Enable OpenAI-powered agent answers by setting environment variables before start:
+Enable Gemini-powered agent answers by setting environment variables before start:
 
 ```bash
-export OPENAI_API_KEY="your_openai_api_key"
-export OPENAI_MODEL="gpt-4o-mini"
+export GOOGLE_GEMINI_API_KEY="your_gemini_api_key"
+export GEMINI_MODEL="gemini-1.5-flash"
 npm start
 ```
 
-If `OPENAI_API_KEY` is not set, backend uses built-in fallback responses.
+If `GOOGLE_GEMINI_API_KEY` is not set, backend uses built-in fallback responses.
 
 Server runs at `http://localhost:3001` and provides:
 

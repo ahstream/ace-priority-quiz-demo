@@ -8,7 +8,8 @@
         "start": "node backend/server.js"
     },
     "dependencies": {
-        "express": "^4.19.2",
-        "openai": "^4.56.0"
+        "@google/generative-ai": "^0.24.1",
+        "dotenv": "^17.4.2",
+        "express": "^4.19.2"
     }
 }
