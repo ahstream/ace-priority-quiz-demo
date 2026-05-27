@@ -1,8 +1,8 @@
 {
-    "name": "ace-gamified-queing",
+    "name": "ace-priority-quiz",
     "version": "1.0.0",
     "private": true,
-    "description": "ACE chat widget demo with simulated queue backend",
+    "description": "ACE chat widget demo with simulated priority quiz backend",
     "main": "backend/server.js",
     "scripts": {
         "start": "node backend/server.js"
