@@ -1,6 +1,6 @@
 # ACE Chat Widget
 
-A lightweight embeddable chat widget you can drop into any web page.
+A lightweight embeddable quiz widget you can drop into any web page.
 
 This version supports a URL-based quiz gate:
 
